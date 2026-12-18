@@ -8,7 +8,7 @@
     <name>CitizensAPI</name>
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <bukkit.version>[26.4.build,)</bukkit.version>
+        <bukkit.version>[26.4.1.build,)</bukkit.version>
         <placeholderapi.version>2.11.5</placeholderapi.version> 
         <worldguard.version>7.0.8</worldguard.version>
         <build.number>Unknown</build.number>
