@@ -35,10 +35,10 @@ import net.citizensnpcs.api.util.schedulers.SchedulerRunnable;
 public class LocationLookup extends SchedulerRunnable {
     private final Map<String, PerPlayerMetadata<?>> metadata = new ConcurrentHashMap<>();
     private Future<Map<UUID, PhTreeF<NPC>>> npcFuture = null;
-    private Map<UUID, PhTreeF<NPC>> npcWorlds = new ConcurrentHashMap<>();
+    private volatile Map<UUID, PhTreeF<NPC>> npcWorlds = new ConcurrentHashMap<>();
     private Future<Map<UUID, PhTreeF<Player>>> playerFuture = null;
     private final NPCRegistry sourceRegistry;
-    private Map<UUID, PhTreeF<Player>> worlds = new ConcurrentHashMap<>();
+    private volatile Map<UUID, PhTreeF<Player>> worlds = new ConcurrentHashMap<>();
 
     public LocationLookup() {
         this(CitizensAPI.getNPCRegistry());
@@ -144,14 +144,8 @@ public class LocationLookup extends SchedulerRunnable {
     }
 
     public void onWorldUnload(WorldUnloadEvent event) {
-        PhTreeF<Player> cache = worlds.remove(event.getWorld().getUID());
-        if (cache != null) {
-            cache.clear();
-        }
-        PhTreeF<NPC> npcCache = npcWorlds.remove(event.getWorld().getUID());
-        if (npcCache != null) {
-            npcCache.clear();
-        }
+        worlds.remove(event.getWorld().getUID());
+        npcWorlds.remove(event.getWorld().getUID());
     }
 
     @SuppressWarnings("unchecked")
@@ -164,7 +158,7 @@ public class LocationLookup extends SchedulerRunnable {
     public void run() {
         if (npcFuture != null && npcFuture.isDone()) {
             try {
-                npcWorlds = npcFuture.get();
+                npcWorlds = new ConcurrentHashMap<>(npcFuture.get());
             } catch (InterruptedException | ExecutionException e) {
                 e.printStackTrace();
             }
@@ -185,7 +179,7 @@ public class LocationLookup extends SchedulerRunnable {
         }
         if (playerFuture != null && playerFuture.isDone()) {
             try {
-                worlds = playerFuture.get();
+                worlds = new ConcurrentHashMap<>(playerFuture.get());
             } catch (InterruptedException | ExecutionException e) {
                 e.printStackTrace();
             }
@@ -214,13 +208,14 @@ public class LocationLookup extends SchedulerRunnable {
             worlds.remove(world.getUID());
             return;
         }
-        PhTreeF<Player> tree = worlds.computeIfAbsent(world.getUID(), uid -> PhTreeF.create(3));
-        tree.clear();
+        // Region threads may be reading the previous tree while we build its replacement.
+        PhTreeF<Player> tree = PhTreeF.create(3);
         Location loc = new Location(null, 0, 0, 0);
         for (Player player : players) {
             player.getLocation(loc);
             tree.put(new double[] { loc.getX(), loc.getY(), loc.getZ() }, player);
         }
+        worlds.put(world.getUID(), tree);
     }
 
     // TODO: separate out NPCs and Player lookups into this
