@@ -30,15 +30,16 @@ import com.google.common.collect.Iterables;
 import ch.ethz.globis.phtree.PhTreeF;
 import net.citizensnpcs.api.npc.NPC;
 import net.citizensnpcs.api.npc.NPCRegistry;
+import net.citizensnpcs.api.util.SpigotUtil;
 import net.citizensnpcs.api.util.schedulers.SchedulerRunnable;
 
 public class LocationLookup extends SchedulerRunnable {
     private final Map<String, PerPlayerMetadata<?>> metadata = new ConcurrentHashMap<>();
     private Future<Map<UUID, PhTreeF<NPC>>> npcFuture = null;
-    private Map<UUID, PhTreeF<NPC>> npcWorlds = new ConcurrentHashMap<>();
+    private volatile Map<UUID, PhTreeF<NPC>> npcWorlds = new ConcurrentHashMap<>();
     private Future<Map<UUID, PhTreeF<Player>>> playerFuture = null;
     private final NPCRegistry sourceRegistry;
-    private Map<UUID, PhTreeF<Player>> worlds = new ConcurrentHashMap<>();
+    private volatile Map<UUID, PhTreeF<Player>> worlds = new ConcurrentHashMap<>();
 
     public LocationLookup() {
         this(CitizensAPI.getNPCRegistry());
@@ -144,14 +145,9 @@ public class LocationLookup extends SchedulerRunnable {
     }
 
     public void onWorldUnload(WorldUnloadEvent event) {
-        PhTreeF<Player> cache = worlds.remove(event.getWorld().getUID());
-        if (cache != null) {
-            cache.clear();
-        }
-        PhTreeF<NPC> npcCache = npcWorlds.remove(event.getWorld().getUID());
-        if (npcCache != null) {
-            npcCache.clear();
-        }
+        UUID world = event.getWorld().getUID();
+        worlds.remove(world);
+        npcWorlds.remove(world);
     }
 
     @SuppressWarnings("unchecked")
@@ -164,7 +160,7 @@ public class LocationLookup extends SchedulerRunnable {
     public void run() {
         if (npcFuture != null && npcFuture.isDone()) {
             try {
-                npcWorlds = npcFuture.get();
+                npcWorlds = new ConcurrentHashMap<>(npcFuture.get());
             } catch (InterruptedException | ExecutionException e) {
                 e.printStackTrace();
             }
@@ -185,7 +181,7 @@ public class LocationLookup extends SchedulerRunnable {
         }
         if (playerFuture != null && playerFuture.isDone()) {
             try {
-                worlds = playerFuture.get();
+                worlds = new ConcurrentHashMap<>(playerFuture.get());
             } catch (InterruptedException | ExecutionException e) {
                 e.printStackTrace();
             }
@@ -207,8 +203,10 @@ public class LocationLookup extends SchedulerRunnable {
         }
     }
 
-    // TODO: remove?
     private void updateWorld(World world) {
+        if (SpigotUtil.isFoliaServer())
+            return;
+
         Collection<Player> players = Collections2.filter(world.getPlayers(), p -> !p.hasMetadata("NPC"));
         if (players.isEmpty()) {
             worlds.remove(world.getUID());
